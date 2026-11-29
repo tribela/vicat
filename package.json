@@ -1,0 +1,15 @@
+{
+  "name": "pebble-heartrate",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "tauri": "tauri",
+    "app:dev": "tauri dev",
+    "app:build": "tauri build",
+    "web": "node concat-videos-gui.js",
+    "cli": "node concat-videos.js"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
+}

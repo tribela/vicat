@@ -241,7 +241,10 @@ fn perform_download(
             let mut entry = archive
                 .by_index(index)
                 .map_err(|error| format!("압축 항목 읽기 실패: {error}"))?;
-            let name = entry.name().to_ascii_lowercase();
+            let name = entry
+                .name()
+                .map(|name| name.to_ascii_lowercase())
+                .unwrap_or_default();
             let base_name = name.rsplit('/').next().unwrap_or(name.as_str());
 
             if !license_saved

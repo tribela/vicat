@@ -279,16 +279,36 @@
     text-overflow: ellipsis;
   }
   #inputPreview { width: 100%; max-height: 62vh; border-radius: 10px; background: #000; margin: 0; }
-  .timeline-card { max-width: 860px; }
-  #timelineVideo { width: 100%; max-height: 42vh; border-radius: 10px; background: #000; margin: 0 0 8px; }
+  .timeline-preview {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 42vh;
+    background: #000;
+    border-radius: 10px;
+    overflow: hidden;
+    margin-bottom: 10px;
+  }
+  .timeline-preview video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 0;
+    transition: opacity 0.12s linear;
+  }
+  .timeline-preview video.active { opacity: 1; }
   .timeline-bar {
     position: relative;
-    height: 38px;
+    height: 42px;
     background: #12151d;
     border: 1px solid var(--line);
     border-radius: 8px;
     overflow: hidden;
     margin: 6px 0 10px;
+    cursor: crosshair;
+    user-select: none;
   }
   .timeline-segment {
     position: absolute;
@@ -310,11 +330,37 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    background: rgba(109, 140, 255, 0.25);
+    background: rgba(109, 140, 255, 0.22);
     border-left: 2px solid var(--accent);
     border-right: 2px solid var(--accent);
-    pointer-events: none;
+    box-sizing: border-box;
+    cursor: grab;
+    touch-action: none;
+    z-index: 2;
   }
+  .timeline-selection:active { cursor: grabbing; }
+  .timeline-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--accent);
+    cursor: ew-resize;
+    touch-action: none;
+    z-index: 3;
+  }
+  .timeline-handle::after {
+    content: "";
+    width: 2px;
+    height: 16px;
+    background: rgba(0, 0, 0, 0.5);
+    box-shadow: 4px 0 0 rgba(0, 0, 0, 0.5);
+  }
+  .timeline-handle-start { left: 0; border-radius: 4px 0 0 4px; }
+  .timeline-handle-end { right: 0; border-radius: 0 4px 4px 0; }
   .timeline-playhead {
     position: absolute;
     top: 0;
@@ -322,29 +368,49 @@
     width: 2px;
     background: #fff;
     pointer-events: none;
+    z-index: 4;
   }
-  .timeline-controls { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
-  .timeline-controls input[type="range"] { flex: 1; }
+  .timeline-controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 8px 0;
+  }
+  .timeline-controls button { width: 100%; }
+  .timeline-utility {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 6px 0;
+  }
+  .timeline-utility button { padding: 5px 8px; font-size: 12px; }
+  #timelineVolume { width: 90px; }
+  .rate-select { width: auto; padding: 5px 8px; font-size: 12px; }
+  .timeline-shortcuts { margin: 6px 0 0; font-size: 11px; }
+  .timeline-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+  }
+  .timeline-range-inputs {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+  .timeline-range-inputs label { flex: 1; min-width: 120px; }
+  .timeline-range-inputs input { width: 100%; }
   .mono-small {
     font-family: Consolas, "Cascadia Mono", monospace;
     font-size: 12px;
     color: var(--muted);
     white-space: nowrap;
   }
-  .timeline-summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid var(--line);
-    flex-wrap: wrap;
-  }
-  .timeline-title { font-size: 13px; font-weight: 600; }
-  .trim-label { margin-top: 10px; }
-  .trim-actions { margin-top: 12px; justify-content: flex-start; }
-  .trim-actions button { padding: 5px 10px; font-size: 12px; }
   @media (max-width: 600px) {
     .grid { grid-template-columns: 1fr; }
     main { padding-top: 24px; }
@@ -398,17 +464,57 @@
     <p id="dragHint" class="drag-hint" hidden>항목을 끌어 순서를 바꿀 수 있습니다.</p>
     <ol id="list" class="list"></ol>
     <p id="empty" class="empty">아직 추가된 영상이 없습니다. 위에서 파일을 선택하거나 끌어다 놓으세요.</p>
+  </section>
 
-    <div class="timeline-summary">
-      <div>
-        <div class="timeline-title">전체 타임라인 <span id="timelineTotal" class="count">0:00.0</span></div>
-        <div id="timelineRange" class="hint">영상을 추가하면 전체 타임라인을 자를 수 있습니다.</div>
-      </div>
-      <div class="row" style="justify-content: flex-end; gap: 6px;">
-        <button id="timelineBtn" class="primary small" disabled>타임라인 자르기</button>
-        <button id="timelineResetBtn" class="ghost small" hidden>자르기 초기화</button>
-      </div>
+  <section id="timelineSection" class="card" hidden>
+    <div class="card-head">
+      <h2>타임라인 <span id="timelineTotal" class="count">0:00.0</span></h2>
+      <button id="timelineResetBtn" class="ghost small" hidden>자르기 초기화</button>
     </div>
+    <div class="timeline-preview">
+      <video id="timelineVideoA" playsinline preload="auto"></video>
+      <video id="timelineVideoB" playsinline preload="auto"></video>
+    </div>
+    <div id="timelineBar" class="timeline-bar">
+      <div id="timelineSelection" class="timeline-selection">
+        <div id="timelineHandleStart" class="timeline-handle timeline-handle-start" title="시작 구간 조절"></div>
+        <div id="timelineHandleEnd" class="timeline-handle timeline-handle-end" title="끝 구간 조절"></div>
+      </div>
+      <div id="timelinePlayhead" class="timeline-playhead"></div>
+    </div>
+    <div class="timeline-controls">
+      <button id="timelinePlay" class="primary">▶ 재생</button>
+      <button id="timelinePlayRange" class="primary">▶ 선택 구간 재생</button>
+    </div>
+    <div class="timeline-utility">
+      <button id="timelineStepBack" class="ghost small" title="이전 프레임 (,)">◀|</button>
+      <button id="timelineSkipBack" class="ghost small" title="5초 뒤로 (←)">« 5초</button>
+      <button id="timelineSkipForward" class="ghost small" title="5초 앞으로 (→)">5초 »</button>
+      <button id="timelineStepForward" class="ghost small" title="다음 프레임 (.)">|▶</button>
+      <button id="timelineMute" class="ghost small" title="음소거 (M)">음소거</button>
+      <input id="timelineVolume" type="range" min="0" max="1" step="0.05" value="1" title="볼륨">
+      <select id="timelineRate" class="rate-select" title="재생 속도">
+        <option value="0.5">0.5x</option>
+        <option value="0.75">0.75x</option>
+        <option value="1" selected>1x</option>
+        <option value="1.25">1.25x</option>
+        <option value="1.5">1.5x</option>
+        <option value="2">2x</option>
+      </select>
+      <button id="timelineFullscreen" class="ghost small" title="전체 화면 (F)">⛶</button>
+    </div>
+    <input id="timelineSeek" type="range" min="0" max="1" step="0.1" value="0">
+    <div class="timeline-range-inputs">
+      <label>시작 <input id="timelineStartInput" type="text" spellcheck="false" placeholder="0:00.0"></label>
+      <label>끝 <input id="timelineEndInput" type="text" spellcheck="false" placeholder="0:00.0"></label>
+      <button id="timelineRangeApply" class="ghost" style="flex: none;">적용</button>
+    </div>
+    <div class="timeline-meta">
+      <span id="timelinePosition" class="mono-small">0:00.0 / 0:00.0</span>
+      <span id="timelineLength" class="hint"></span>
+    </div>
+    <p class="hint timeline-shortcuts">Space: 재생/일시정지 · ←/→: 5초 · ,/.: 프레임 이동 · J/L: 10초 · I/O: 시작/끝 · M: 음소거 · F: 전체화면</p>
+    <p id="timelineModeHint" class="hint" style="margin: 8px 0 0;"></p>
   </section>
 
   <section class="card">
@@ -502,43 +608,6 @@
   </div>
 </div>
 
-<div id="timelineModal" class="modal" hidden>
-  <div class="modal-card timeline-card">
-    <div class="preview-head">
-      <h3 id="timelineTitle">전체 타임라인</h3>
-      <button id="timelineClose" class="ghost small">닫기</button>
-    </div>
-    <video id="timelineVideo" playsinline></video>
-    <div id="timelineBar" class="timeline-bar">
-      <div id="timelineSelection" class="timeline-selection"></div>
-      <div id="timelinePlayhead" class="timeline-playhead"></div>
-    </div>
-    <div class="timeline-controls">
-      <button id="timelinePlay" class="primary">▶ 재생</button>
-      <input id="timelineSeek" type="range" min="0" max="1" step="0.1" value="0">
-      <span id="timelinePosition" class="mono-small">0:00.0 / 0:00.0</span>
-    </div>
-    <label class="trim-label">시작 <output id="timelineStartVal">0:00.0</output>
-      <input id="timelineStart" type="range" min="0" max="1" step="0.1" value="0">
-    </label>
-    <label class="trim-label">끝 <output id="timelineEndVal">0:00.0</output>
-      <input id="timelineEnd" type="range" min="0" max="1" step="0.1" value="1">
-    </label>
-    <div class="row trim-actions">
-      <button id="timelineSetStart" class="ghost">현재 위치를 시작으로</button>
-      <button id="timelineSetEnd" class="ghost">현재 위치를 끝으로</button>
-      <button id="timelineReset" class="ghost">초기화</button>
-      <button id="timelinePlayRange" class="ghost">선택 구간 재생</button>
-    </div>
-    <p id="timelineLength" class="hint" style="margin: 10px 0 0;"></p>
-    <p id="timelineModeHint" class="hint" style="margin: 4px 0 0;"></p>
-    <div class="row" style="justify-content: flex-end; margin-top: 14px;">
-      <button id="timelineCancel" class="ghost">취소</button>
-      <button id="timelineApply" class="primary">적용</button>
-    </div>
-  </div>
-</div>
-
 <script>
   "use strict";
 
@@ -588,32 +657,34 @@
     previewTitle: document.getElementById("previewTitle"),
     previewClose: document.getElementById("previewClose"),
     inputPreview: document.getElementById("inputPreview"),
+    timelineSection: document.getElementById("timelineSection"),
     timelineTotal: document.getElementById("timelineTotal"),
-    timelineRange: document.getElementById("timelineRange"),
-    timelineBtn: document.getElementById("timelineBtn"),
     timelineResetBtn: document.getElementById("timelineResetBtn"),
-    timelineModal: document.getElementById("timelineModal"),
-    timelineTitle: document.getElementById("timelineTitle"),
-    timelineClose: document.getElementById("timelineClose"),
-    timelineVideo: document.getElementById("timelineVideo"),
+    timelinePreview: document.querySelector(".timeline-preview"),
+    timelineVideoA: document.getElementById("timelineVideoA"),
+    timelineVideoB: document.getElementById("timelineVideoB"),
     timelineBar: document.getElementById("timelineBar"),
     timelineSelection: document.getElementById("timelineSelection"),
+    timelineHandleStart: document.getElementById("timelineHandleStart"),
+    timelineHandleEnd: document.getElementById("timelineHandleEnd"),
     timelinePlayhead: document.getElementById("timelinePlayhead"),
     timelineSeek: document.getElementById("timelineSeek"),
+    timelineStartInput: document.getElementById("timelineStartInput"),
+    timelineEndInput: document.getElementById("timelineEndInput"),
+    timelineRangeApply: document.getElementById("timelineRangeApply"),
     timelinePosition: document.getElementById("timelinePosition"),
-    timelineStart: document.getElementById("timelineStart"),
-    timelineEnd: document.getElementById("timelineEnd"),
-    timelineStartVal: document.getElementById("timelineStartVal"),
-    timelineEndVal: document.getElementById("timelineEndVal"),
     timelineLength: document.getElementById("timelineLength"),
     timelineModeHint: document.getElementById("timelineModeHint"),
-    timelineApply: document.getElementById("timelineApply"),
-    timelineCancel: document.getElementById("timelineCancel"),
     timelinePlay: document.getElementById("timelinePlay"),
-    timelineSetStart: document.getElementById("timelineSetStart"),
-    timelineSetEnd: document.getElementById("timelineSetEnd"),
-    timelineReset: document.getElementById("timelineReset"),
     timelinePlayRange: document.getElementById("timelinePlayRange"),
+    timelineStepBack: document.getElementById("timelineStepBack"),
+    timelineStepForward: document.getElementById("timelineStepForward"),
+    timelineSkipBack: document.getElementById("timelineSkipBack"),
+    timelineSkipForward: document.getElementById("timelineSkipForward"),
+    timelineMute: document.getElementById("timelineMute"),
+    timelineVolume: document.getElementById("timelineVolume"),
+    timelineRate: document.getElementById("timelineRate"),
+    timelineFullscreen: document.getElementById("timelineFullscreen"),
     modeHint: document.getElementById("modeHint"),
     toolBanner: document.getElementById("toolBanner"),
     downloadFfmpegBtn: document.getElementById("downloadFfmpegBtn"),
@@ -632,6 +703,9 @@
     toolPollTimer: null,
     timelineStart: null,
     timelineEnd: null,
+    timelineVolume: 1,
+    timelineMuted: false,
+    timelineRate: 1,
   };
 
   let timelinePlayer = null;
@@ -718,7 +792,21 @@
     el.clearBtn.disabled = state.running || state.files.length === 0;
     el.sortSelect.disabled = state.running || state.files.length < 2;
     el.reverseBtn.disabled = state.running || state.files.length < 2;
-    el.timelineBtn.disabled = state.running || state.files.length === 0;
+    el.timelinePlay.disabled = state.running;
+    el.timelinePlayRange.disabled = state.running;
+    el.timelineStepBack.disabled = state.running;
+    el.timelineStepForward.disabled = state.running;
+    el.timelineSkipBack.disabled = state.running;
+    el.timelineSkipForward.disabled = state.running;
+    el.timelineMute.disabled = state.running;
+    el.timelineVolume.disabled = state.running;
+    el.timelineRate.disabled = state.running;
+    el.timelineFullscreen.disabled = state.running;
+    el.timelineSeek.disabled = state.running;
+    el.timelineStartInput.disabled = state.running;
+    el.timelineEndInput.disabled = state.running;
+    el.timelineRangeApply.disabled = state.running;
+    el.timelineResetBtn.disabled = state.running;
     el.saveBtn.disabled = state.running;
     el.output.disabled = state.running;
     el.mode.disabled = state.running;
@@ -815,7 +903,7 @@
     if (state.autoOutput) {
       el.output.value = computeDefaultOutput();
     }
-    updateTimelineSummary();
+    refreshTimeline();
     updateButtons();
   }
 
@@ -1195,6 +1283,7 @@
         path: file.path,
         name: file.name,
         duration,
+        fps: file.fps > 0 ? file.fps : 30,
         start: offset,
         end: offset + duration,
       };
@@ -1204,44 +1293,39 @@
   }
 
   function updateTimelineSummary() {
-    const total = timelineTotal();
-    const trimmed = state.timelineStart != null || state.timelineEnd != null;
-    const start = state.timelineStart ?? 0;
-    const end = state.timelineEnd ?? total;
+    el.timelineTotal.textContent = state.files.length
+      ? formatTime(timelineTotal())
+      : "0:00.0";
+    el.timelineResetBtn.hidden =
+      state.timelineStart == null && state.timelineEnd == null;
+  }
 
-    if (!state.files.length) {
-      el.timelineTotal.textContent = "0:00.0";
-      el.timelineRange.textContent = "영상을 추가하면 전체 타임라인을 자를 수 있습니다.";
-    } else if (trimmed) {
-      el.timelineTotal.textContent = formatTime(total);
-      el.timelineRange.textContent =
-        "출력 구간 " +
-        formatTime(start) +
-        "–" +
-        formatTime(end) +
-        " (" +
-        formatTime(Math.max(0, end - start)) +
-        ")";
-    } else {
-      el.timelineTotal.textContent = formatTime(total);
-      el.timelineRange.textContent =
-        "전체 구간 " + formatTime(total) + "을 사용합니다.";
-    }
-    el.timelineResetBtn.hidden = !trimmed;
+  function syncTimelineTrim() {
+    const p = timelinePlayer;
+    if (!p) return;
+    state.timelineStart = p.rangeStart > 0.05 ? p.rangeStart : null;
+    state.timelineEnd = p.rangeEnd < p.total - 0.05 ? p.rangeEnd : null;
+    el.timelineResetBtn.hidden =
+      state.timelineStart == null && state.timelineEnd == null;
   }
 
   function resetTimelineTrim() {
     state.timelineStart = null;
     state.timelineEnd = null;
+    if (timelinePlayer) {
+      timelinePlayer.rangeStart = 0;
+      timelinePlayer.rangeEnd = timelinePlayer.total;
+      timelinePlayer.playhead = 0;
+      updateTimelineUi();
+      seekTimeline(0, false);
+    }
     updateTimelineSummary();
   }
 
   function invalidateTimelineTrim() {
-    if (state.timelineStart == null && state.timelineEnd == null) {
-      updateTimelineSummary();
-      return;
-    }
-    resetTimelineTrim();
+    state.timelineStart = null;
+    state.timelineEnd = null;
+    updateTimelineSummary();
   }
 
   function buildTimelineInputs() {
@@ -1276,15 +1360,235 @@
     return inputs;
   }
 
+  function timelineVideoAt(slot) {
+    return slot === 0 ? el.timelineVideoA : el.timelineVideoB;
+  }
+
+  function stopTimelinePreview() {
+    if (timelinePlayer) timelinePlayer.playing = false;
+    for (const video of [el.timelineVideoA, el.timelineVideoB]) {
+      video.pause();
+      video.oncanplay = null;
+      video.ontimeupdate = null;
+      video.onended = null;
+      video.onerror = null;
+      video.removeAttribute("src");
+      video.load();
+      video.classList.remove("active");
+      delete video.dataset.clip;
+      video.muted = true;
+    }
+    timelinePlayer = null;
+  }
+
+  function activateSlot(slot) {
+    const p = timelinePlayer;
+    if (!p) return;
+    const previous = p.active;
+    p.active = slot;
+    const video = timelineVideoAt(slot);
+    const clipIndex = Number(video.dataset.clip);
+    if (Number.isInteger(clipIndex)) p.index = clipIndex;
+
+    el.timelineVideoA.classList.toggle("active", slot === 0);
+    el.timelineVideoB.classList.toggle("active", slot === 1);
+
+    if (previous !== slot) {
+      const old = timelineVideoAt(previous);
+      old.muted = true;
+      old.pause();
+    }
+    if (p.preload.slot === slot) {
+      p.preload = { slot: null, clip: null };
+    }
+    applyTimelineAudio();
+  }
+
+  function loadIntoSlot(slot, clipIndex, localTime, play, activate) {
+    const p = timelinePlayer;
+    if (!p) return;
+    const clip = p.clips[clipIndex];
+    const video = timelineVideoAt(slot);
+    const token = ++p.slots[slot].token;
+
+    p.slots[slot].clip = clipIndex;
+    video.dataset.clip = String(clipIndex);
+    video.oncanplay = null;
+    video.pause();
+    video.muted = true;
+
+    const source = T.core.convertFileSrc(clip.path);
+
+    const seekAndMaybeActivate = () => {
+      if (!timelinePlayer || token !== timelinePlayer.slots[slot].token) return;
+      video.oncanplay = null;
+
+      const limit = Math.max(0, (video.duration || clip.duration) - 0.05);
+      const target = Math.max(0, Math.min(localTime, limit));
+      try {
+        video.currentTime = target;
+      } catch {
+        /* ignore */
+      }
+
+      if (!activate) return;
+
+      p.index = clipIndex;
+      p.playhead = clip.start + target;
+
+      const finish = () => {
+        if (!timelinePlayer || token !== timelinePlayer.slots[slot].token) return;
+        activateSlot(slot);
+        if (play) {
+          video.play().catch(() => {
+            if (!timelinePlayer || token !== timelinePlayer.slots[slot].token) return;
+            p.playing = false;
+            updateTimelineUi();
+          });
+        } else {
+          video.pause();
+        }
+        updateTimelineUi();
+        if (play) preloadNextClip();
+      };
+
+      if (play) {
+        video.muted = true;
+        video
+          .play()
+          .then(finish)
+          .catch(() => {
+            finish();
+          });
+      } else if (target > 0.02) {
+        let finished = false;
+        const once = () => {
+          if (finished) return;
+          finished = true;
+          finish();
+        };
+        video.addEventListener("seeked", once, { once: true });
+        setTimeout(once, 150);
+      } else {
+        finish();
+      }
+    };
+
+    if (video.src === source && video.readyState >= 2) {
+      seekAndMaybeActivate();
+    } else {
+      video.oncanplay = seekAndMaybeActivate;
+      if (video.src !== source) {
+        video.src = source;
+        video.load();
+      } else {
+        video.load();
+      }
+    }
+  }
+
+  function preloadNextClip() {
+    const p = timelinePlayer;
+    if (!p || !p.playing) return;
+    const next = p.index + 1;
+    if (next >= p.clips.length) return;
+    if (p.clips[next].start >= p.rangeEnd - 0.01) return;
+
+    const standby = 1 - p.active;
+    if (p.slots[standby].clip === next) return;
+
+    p.preload = { slot: standby, clip: next };
+    loadIntoSlot(standby, next, 0, false, false);
+  }
+
+  function advanceTimelineClip() {
+    const p = timelinePlayer;
+    if (!p) return;
+    const next = p.index + 1;
+    if (next >= p.clips.length || p.clips[next].start >= p.rangeEnd - 0.01) {
+      pauseTimeline();
+      return;
+    }
+
+    const standby = 1 - p.active;
+    const video = timelineVideoAt(standby);
+    const nextClip = p.clips[next];
+
+    if (p.slots[standby].clip === next && video.readyState >= 2) {
+      try {
+        video.currentTime = 0;
+      } catch {
+        /* ignore */
+      }
+      video.muted = true;
+      video
+        .play()
+        .then(() => {
+          if (!timelinePlayer) return;
+          activateSlot(standby);
+          p.playhead = nextClip.start;
+          updateTimelineUi();
+          preloadNextClip();
+        })
+        .catch(() => {
+          if (!timelinePlayer) return;
+          loadIntoSlot(standby, next, 0, true, true);
+        });
+    } else {
+      loadIntoSlot(standby, next, 0, true, true);
+    }
+    updateTimelineUi();
+  }
+
+  function setupTimelineVideoEvents() {
+    const videos = [el.timelineVideoA, el.timelineVideoB];
+    videos.forEach((video, slot) => {
+      video.ontimeupdate = () => {
+        const p = timelinePlayer;
+        if (!p || p.active !== slot || !p.playing) return;
+        const clip = p.clips[p.index];
+        if (!clip) return;
+
+        const global = clip.start + video.currentTime;
+        p.playhead = Math.max(0, Math.min(global, p.total));
+
+        if (p.playhead >= p.rangeEnd - 0.02) {
+          p.playhead = p.rangeEnd;
+          pauseTimeline();
+          return;
+        }
+
+        if (video.duration && video.duration - video.currentTime < 0.6) {
+          preloadNextClip();
+        }
+        updateTimelineUi();
+      };
+
+      video.onended = () => {
+        const p = timelinePlayer;
+        if (!p || p.active !== slot || !p.playing) return;
+        if (p.playhead >= p.rangeEnd - 0.05) {
+          pauseTimeline();
+          return;
+        }
+        advanceTimelineClip();
+      };
+
+      video.onerror = () => {
+        const p = timelinePlayer;
+        if (!p || p.active !== slot) return;
+        p.playing = false;
+        updateTimelineUi();
+        toast("이 형식은 미리보기를 재생할 수 없습니다.");
+      };
+    });
+  }
+
   function updateTimelineUi() {
     const p = timelinePlayer;
     if (!p) return;
 
-    el.timelineStart.value = String(p.rangeStart);
-    el.timelineEnd.value = String(p.rangeEnd);
-    el.timelineStartVal.textContent = formatTime(p.rangeStart);
-    el.timelineEndVal.textContent = formatTime(p.rangeEnd);
-
+    el.timelineTotal.textContent = formatTime(p.total);
     el.timelineSelection.style.left = (p.rangeStart / p.total) * 100 + "%";
     el.timelineSelection.style.width =
       ((p.rangeEnd - p.rangeStart) / p.total) * 100 + "%";
@@ -1294,10 +1598,22 @@
       formatTime(p.playhead) + " / " + formatTime(p.total);
     el.timelineLength.textContent =
       "선택 구간 " +
+      formatTime(p.rangeStart) +
+      "–" +
+      formatTime(p.rangeEnd) +
+      " (" +
       formatTime(Math.max(0, p.rangeEnd - p.rangeStart)) +
-      " / 전체 " +
-      formatTime(p.total);
+      ")";
     el.timelinePlay.textContent = p.playing ? "⏸ 일시정지" : "▶ 재생";
+    el.timelineResetBtn.hidden =
+      state.timelineStart == null && state.timelineEnd == null;
+
+    if (document.activeElement !== el.timelineStartInput) {
+      el.timelineStartInput.value = formatTime(p.rangeStart);
+    }
+    if (document.activeElement !== el.timelineEndInput) {
+      el.timelineEndInput.value = formatTime(p.rangeEnd);
+    }
 
     if (el.mode.value === "reencode") {
       el.timelineModeHint.textContent = "선택한 구간이 정확히 잘립니다.";
@@ -1318,12 +1634,22 @@
       segment.style.left = (clip.start / total) * 100 + "%";
       segment.style.width = (clip.duration / total) * 100 + "%";
       segment.style.background =
-        index % 2 === 0 ? "rgba(255,255,255,0.035)" : "rgba(255,255,255,0.06)";
+        index % 2 === 0
+          ? "rgba(255,255,255,0.035)"
+          : "rgba(255,255,255,0.06)";
       const label = document.createElement("span");
       label.textContent = clip.name;
       segment.append(label);
       el.timelineBar.insertBefore(segment, el.timelineSelection);
     });
+  }
+
+  function pauseTimeline() {
+    const p = timelinePlayer;
+    if (!p) return;
+    p.playing = false;
+    timelineVideoAt(p.active).pause();
+    updateTimelineUi();
   }
 
   function seekTimeline(time, play) {
@@ -1335,71 +1661,79 @@
     if (index < 0) index = p.clips.length - 1;
 
     const clip = p.clips[index];
-    const local = Math.max(0, Math.min(clamped - clip.start, clip.duration - 0.05));
-    const video = el.timelineVideo;
-    const token = ++p.loadToken;
-
+    const local = Math.max(0, clamped - clip.start);
+    p.playing = play;
     p.index = index;
     p.playhead = clamped;
-    p.playing = play;
 
-    const applySeek = () => {
-      if (!timelinePlayer || token !== timelinePlayer.loadToken) return;
+    const active = timelineVideoAt(p.active);
+    if (p.slots[p.active].clip === index) {
       try {
-        video.currentTime = local;
+        active.currentTime = local;
       } catch {
         /* ignore */
       }
+      applyTimelineAudio();
       if (play) {
-        video.play().catch(() => {
+        active.play().catch(() => {
           p.playing = false;
           updateTimelineUi();
         });
+        preloadNextClip();
+      } else {
+        active.pause();
       }
-    };
-
-    const source = T.core.convertFileSrc(clip.path);
-    if (video.dataset.source === source) {
-      applySeek();
-    } else {
-      video.dataset.source = source;
-      video.onloadedmetadata = applySeek;
-      video.src = source;
-      video.load();
+      updateTimelineUi();
+      return;
     }
 
-    if (!play) video.pause();
-    updateTimelineUi();
-  }
+    const standby = 1 - p.active;
+    const standbyVideo = timelineVideoAt(standby);
+    if (p.slots[standby].clip === index && standbyVideo.readyState >= 2) {
+      try {
+        standbyVideo.currentTime = local;
+      } catch {
+        /* ignore */
+      }
+      activateSlot(standby);
+      if (play) {
+        standbyVideo.play().catch(() => {
+          p.playing = false;
+          updateTimelineUi();
+        });
+        preloadNextClip();
+      } else {
+        standbyVideo.pause();
+      }
+      updateTimelineUi();
+      return;
+    }
 
-  function pauseTimeline() {
-    const p = timelinePlayer;
-    if (!p) return;
-    p.playing = false;
-    el.timelineVideo.pause();
+    loadIntoSlot(standby, index, local, play, true);
     updateTimelineUi();
   }
 
   function toggleTimelinePlay() {
     const p = timelinePlayer;
     if (!p) return;
-
     if (p.playing) {
       pauseTimeline();
       return;
     }
-
     if (p.playhead < p.rangeStart || p.playhead >= p.rangeEnd - 0.05) {
       seekTimeline(p.rangeStart, true);
       return;
     }
 
     p.playing = true;
-    el.timelineVideo.play().catch(() => {
+    applyTimelineAudio();
+    const video = timelineVideoAt(p.active);
+    video.play().catch(() => {
       p.playing = false;
       updateTimelineUi();
     });
     updateTimelineUi();
+    preloadNextClip();
   }
 
   function playTimelineRange() {
@@ -1412,23 +1746,35 @@
     seekTimeline(p.rangeStart, true);
   }
 
-  function openTimeline() {
-    if (!state.files.length) return;
-    if (state.files.some((file) => !(file.duration > 0))) {
-      toast("길이를 알 수 없는 영상이 있어 타임라인을 사용할 수 없습니다.");
+  function refreshTimeline() {
+    const hasFiles = state.files.length > 0;
+    el.timelineSection.hidden = !hasFiles;
+
+    if (!hasFiles) {
+      stopTimelinePreview();
+      state.timelineStart = null;
+      state.timelineEnd = null;
+      updateTimelineSummary();
       return;
     }
 
-    closePreview();
-    el.preview.pause();
+    if (state.files.some((file) => !(file.duration > 0))) {
+      el.timelineSection.hidden = true;
+      stopTimelinePreview();
+      updateTimelineSummary();
+      return;
+    }
 
     const clips = timelineClips();
     const total = clips.reduce((sum, clip) => sum + clip.duration, 0);
     if (!(total > 0.1)) {
-      toast("타임라인이 너무 짧습니다.");
+      el.timelineSection.hidden = true;
+      stopTimelinePreview();
+      updateTimelineSummary();
       return;
     }
 
+    stopTimelinePreview();
     const rangeStart = Math.min(state.timelineStart ?? 0, total - 0.1);
     const rangeEnd = Math.min(
       Math.max(state.timelineEnd ?? total, rangeStart + 0.1),
@@ -1443,122 +1789,273 @@
       playing: false,
       rangeStart,
       rangeEnd,
-      loadToken: 0,
+      active: 0,
+      slots: [
+        { clip: null, token: 0 },
+        { clip: null, token: 0 },
+      ],
+      preload: { slot: null, clip: null },
     };
 
-    el.timelineTitle.textContent =
-      "전체 타임라인 · " + state.files.length + "개 영상";
+    el.timelineSection.hidden = false;
     el.timelineSeek.min = "0";
     el.timelineSeek.max = String(total);
-    el.timelineStart.min = "0";
-    el.timelineStart.max = String(total);
-    el.timelineEnd.min = "0";
-    el.timelineEnd.max = String(total);
+    el.timelineSeek.value = String(rangeStart);
 
     buildTimelineBar(clips, total);
+    setupTimelineVideoEvents();
     updateTimelineUi();
-
-    el.timelineVideo.ontimeupdate = () => {
-      const current = timelinePlayer;
-      if (!current) return;
-      const clip = current.clips[current.index];
-      if (!clip) return;
-      const globalTime = clip.start + el.timelineVideo.currentTime;
-      current.playhead = Math.max(0, Math.min(globalTime, current.total));
-
-      if (current.playing && current.playhead >= current.rangeEnd - 0.02) {
-        current.playing = false;
-        current.playhead = current.rangeEnd;
-        el.timelineVideo.pause();
-      }
-      updateTimelineUi();
-    };
-
-    el.timelineVideo.onended = () => {
-      const current = timelinePlayer;
-      if (!current) return;
-      if (current.playhead >= current.rangeEnd - 0.05) {
-        pauseTimeline();
-        return;
-      }
-      if (current.index + 1 < current.clips.length) {
-        seekTimeline(current.clips[current.index + 1].start, true);
-      } else {
-        current.playing = false;
-        updateTimelineUi();
-      }
-    };
-
-    el.timelineVideo.onerror = () => {
-      if (!timelinePlayer) return;
-      timelinePlayer.playing = false;
-      updateTimelineUi();
-      toast("이 형식은 미리보기를 재생할 수 없습니다.");
-    };
-
-    el.timelineModal.hidden = false;
     seekTimeline(rangeStart, false);
   }
 
-  function closeTimeline() {
-    timelinePlayer = null;
-    el.timelineModal.hidden = true;
-    el.timelineVideo.pause();
-    el.timelineVideo.onloadedmetadata = null;
-    el.timelineVideo.ontimeupdate = null;
-    el.timelineVideo.onended = null;
-    el.timelineVideo.onerror = null;
-    el.timelineVideo.removeAttribute("src");
-    el.timelineVideo.load();
-    delete el.timelineVideo.dataset.source;
+  function parseTimeInput(value) {
+    const text = String(value).trim();
+    if (!text) return NaN;
+    const parts = text.split(":");
+    if (parts.length > 3) return NaN;
+    const numbers = parts.map((part) => Number(part.replace(",", ".")));
+    if (numbers.some((number) => !Number.isFinite(number) || number < 0)) {
+      return NaN;
+    }
+    return numbers.reduce((total, number) => total * 60 + number, 0);
   }
 
-  function updateTimelineRange(changed) {
+  function applyTimelineRangeInputs() {
     const p = timelinePlayer;
     if (!p) return;
 
-    let start = Number(el.timelineStart.value);
-    let end = Number(el.timelineEnd.value);
-
-    if (end < start + 0.1) {
-      if (changed === "start") end = Math.min(p.total, start + 0.1);
-      else start = Math.max(0, end - 0.1);
+    let start = parseTimeInput(el.timelineStartInput.value);
+    let end = parseTimeInput(el.timelineEndInput.value);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) {
+      toast("시간 형식을 확인하세요. 예: 12.5 또는 1:02.5");
+      return;
     }
 
-    start = Math.max(0, Math.min(start, p.total - 0.1));
-    end = Math.max(start + 0.1, Math.min(end, p.total));
+    start = Math.max(0, Math.min(start, p.total));
+    end = Math.max(0, Math.min(end, p.total));
+    if (end - start < 0.1) {
+      toast("끝 지점은 시작보다 0.1초 이상 뒤여야 합니다.");
+      return;
+    }
 
     p.rangeStart = start;
     p.rangeEnd = end;
-
     if (p.playhead < start || p.playhead > end) {
       p.playhead = start;
     }
 
+    syncTimelineTrim();
+    updateTimelineUi();
+    seekTimeline(start, false);
+    el.timelineStartInput.blur();
+    el.timelineEndInput.blur();
     updateTimelineUi();
   }
 
-  function applyTimelineTrim() {
+  function startTimelineHandleDrag(kind, handle, event) {
+    const p = timelinePlayer;
+    if (!p || state.running) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (p.playing) pauseTimeline();
+
+    const rect = el.timelineBar.getBoundingClientRect();
+    const toTime = (clientX) =>
+      Math.max(
+        0,
+        Math.min(((clientX - rect.left) / rect.width) * p.total, p.total)
+      );
+
+    const onMove = (moveEvent) => {
+      const time = toTime(moveEvent.clientX);
+      if (kind === "start") {
+        p.rangeStart = Math.max(0, Math.min(time, p.rangeEnd - 0.1));
+        if (p.playhead < p.rangeStart) p.playhead = p.rangeStart;
+      } else {
+        p.rangeEnd = Math.min(p.total, Math.max(time, p.rangeStart + 0.1));
+        if (p.playhead > p.rangeEnd) p.playhead = p.rangeEnd;
+      }
+      syncTimelineTrim();
+      updateTimelineUi();
+    };
+
+    const onEnd = () => {
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onEnd);
+      document.removeEventListener("pointercancel", onEnd);
+      try {
+        handle.releasePointerCapture(event.pointerId);
+      } catch {
+        /* ignore */
+      }
+      syncTimelineTrim();
+      updateTimelineUi();
+    };
+
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch {
+      /* ignore */
+    }
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onEnd);
+    document.addEventListener("pointercancel", onEnd);
+  }
+
+  function startTimelineSelectionDrag(event) {
+    const p = timelinePlayer;
+    if (!p || state.running) return;
+    if (event.target.closest(".timeline-handle")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (p.playing) pauseTimeline();
+
+    const rect = el.timelineBar.getBoundingClientRect();
+    const width = p.rangeEnd - p.rangeStart;
+    const initialStart = p.rangeStart;
+    const startX = event.clientX;
+
+    const onMove = (moveEvent) => {
+      const delta = ((moveEvent.clientX - startX) / rect.width) * p.total;
+      const start = Math.max(
+        0,
+        Math.min(initialStart + delta, p.total - width)
+      );
+      p.rangeStart = start;
+      p.rangeEnd = start + width;
+      p.playhead = Math.max(p.rangeStart, Math.min(p.playhead, p.rangeEnd));
+      syncTimelineTrim();
+      updateTimelineUi();
+    };
+
+    const onEnd = () => {
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onEnd);
+      document.removeEventListener("pointercancel", onEnd);
+      try {
+        el.timelineSelection.releasePointerCapture(event.pointerId);
+      } catch {
+        /* ignore */
+      }
+      syncTimelineTrim();
+      updateTimelineUi();
+    };
+
+    try {
+      el.timelineSelection.setPointerCapture(event.pointerId);
+    } catch {
+      /* ignore */
+    }
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onEnd);
+    document.addEventListener("pointercancel", onEnd);
+  }
+
+  function applyTimelineAudio() {
+    const p = timelinePlayer;
+    const active = p ? timelineVideoAt(p.active) : null;
+    for (const video of [el.timelineVideoA, el.timelineVideoB]) {
+      video.volume = state.timelineVolume;
+      video.muted =
+        video !== active ||
+        state.timelineMuted ||
+        state.timelineVolume === 0;
+      video.playbackRate = state.timelineRate;
+    }
+    const muted = state.timelineMuted || state.timelineVolume === 0;
+    el.timelineMute.textContent = muted ? "음소거 해제" : "음소거";
+    el.timelineMute.title = muted ? "음소거 해제 (M)" : "음소거 (M)";
+  }
+
+  function seekTimelineBy(seconds) {
     const p = timelinePlayer;
     if (!p) return;
+    seekTimeline(
+      Math.max(0, Math.min(p.playhead + seconds, p.total)),
+      p.playing
+    );
+  }
 
-    if (p.rangeEnd - p.rangeStart < 0.1) {
-      toast("선택 구간이 너무 짧습니다.");
-      return;
+  function stepTimelineFrames(direction) {
+    const p = timelinePlayer;
+    if (!p) return;
+    const clip = p.clips[p.index] || p.clips[0];
+    const fps = clip && clip.fps > 0 ? clip.fps : 30;
+    if (p.playing) pauseTimeline();
+    seekTimeline(
+      Math.max(0, Math.min(p.playhead + direction / fps, p.total)),
+      false
+    );
+  }
+
+  function setTimelineStartAtPlayhead() {
+    const p = timelinePlayer;
+    if (!p) return;
+    const time = Math.max(0, Math.min(p.playhead, p.total - 0.1));
+    if (time >= p.rangeEnd - 0.05) {
+      p.rangeEnd = Math.min(p.total, time + 0.1);
     }
+    p.rangeStart = time;
+    syncTimelineTrim();
+    updateTimelineUi();
+  }
 
-    state.timelineStart = p.rangeStart > 0.05 ? p.rangeStart : null;
-    state.timelineEnd = p.rangeEnd < p.total - 0.05 ? p.rangeEnd : null;
+  function setTimelineEndAtPlayhead() {
+    const p = timelinePlayer;
+    if (!p) return;
+    const time = Math.max(0.1, Math.min(p.playhead, p.total));
+    if (time <= p.rangeStart + 0.05) {
+      p.rangeStart = Math.max(0, time - 0.1);
+    }
+    p.rangeEnd = time;
+    syncTimelineTrim();
+    updateTimelineUi();
+  }
 
-    closeTimeline();
-    updateTimelineSummary();
-    toast("전체 타임라인 구간을 적용했습니다.");
+  function setTimelineVolume(value) {
+    const volume = Number(value);
+    if (!Number.isFinite(volume)) return;
+    state.timelineVolume = Math.max(0, Math.min(volume, 1));
+    if (state.timelineVolume > 0) state.timelineMuted = false;
+    el.timelineVolume.value = String(state.timelineVolume);
+    applyTimelineAudio();
+  }
+
+  function toggleTimelineMute() {
+    const muted = state.timelineMuted || state.timelineVolume === 0;
+    if (muted) {
+      state.timelineMuted = false;
+      if (state.timelineVolume === 0) state.timelineVolume = 1;
+      el.timelineVolume.value = String(state.timelineVolume);
+    } else {
+      state.timelineMuted = true;
+    }
+    applyTimelineAudio();
+  }
+
+  function setTimelineRate(value) {
+    const rate = Number(value);
+    if (!Number.isFinite(rate) || rate <= 0) return;
+    state.timelineRate = rate;
+    applyTimelineAudio();
+  }
+
+  async function toggleTimelineFullscreen() {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await el.timelinePreview.requestFullscreen();
+      }
+    } catch {
+      toast("전체 화면을 전환할 수 없습니다.");
+    }
   }
 
   function enterRunning() {
     state.running = true;
     closePreview();
-    closeTimeline();
+    pauseTimeline();
     el.result.hidden = true;
     el.preview.removeAttribute("src");
     el.preview.load();
@@ -1707,7 +2204,6 @@
       openPreview(index);
     } else if (button.dataset.act === "remove") {
       closePreview();
-      closeTimeline();
       invalidateTimelineTrim();
       state.files.splice(index, 1);
       render();
@@ -1724,71 +2220,165 @@
     }
   });
 
-  el.timelineBtn.addEventListener("click", openTimeline);
   el.timelineResetBtn.addEventListener("click", () => {
+    if (state.running) return;
     resetTimelineTrim();
-    toast("타임라인 자르기를 초기화했습니다.");
   });
-  el.timelineClose.addEventListener("click", closeTimeline);
-  el.timelineCancel.addEventListener("click", closeTimeline);
-  el.timelineApply.addEventListener("click", applyTimelineTrim);
-  el.timelineModal.addEventListener("click", (event) => {
-    if (event.target === el.timelineModal) closeTimeline();
-  });
-  el.timelineVideo.addEventListener("click", toggleTimelinePlay);
+  el.timelinePreview.addEventListener("click", toggleTimelinePlay);
   el.timelinePlay.addEventListener("click", toggleTimelinePlay);
   el.timelinePlayRange.addEventListener("click", playTimelineRange);
+  el.timelineStepBack.addEventListener("click", () => stepTimelineFrames(-1));
+  el.timelineStepForward.addEventListener("click", () => stepTimelineFrames(1));
+  el.timelineSkipBack.addEventListener("click", () => seekTimelineBy(-5));
+  el.timelineSkipForward.addEventListener("click", () => seekTimelineBy(5));
+  el.timelineMute.addEventListener("click", toggleTimelineMute);
+  el.timelineVolume.addEventListener("input", () => {
+    setTimelineVolume(el.timelineVolume.value);
+  });
+  el.timelineRate.addEventListener("change", () => {
+    setTimelineRate(el.timelineRate.value);
+  });
+  el.timelineFullscreen.addEventListener("click", toggleTimelineFullscreen);
 
   el.timelineSeek.addEventListener("input", () => {
     const p = timelinePlayer;
-    if (!p) return;
+    if (!p || state.running) return;
     p.playing = false;
-    el.timelineVideo.pause();
+    timelineVideoAt(p.active).pause();
     seekTimeline(Number(el.timelineSeek.value), false);
   });
 
-  el.timelineStart.addEventListener("input", () => updateTimelineRange("start"));
-  el.timelineEnd.addEventListener("input", () => updateTimelineRange("end"));
-
-  el.timelineSetStart.addEventListener("click", () => {
+  el.timelineBar.addEventListener("pointerdown", (event) => {
     const p = timelinePlayer;
-    if (!p) return;
-    const time = Math.max(0, Math.min(p.playhead, p.total - 0.1));
-    if (time >= p.rangeEnd - 0.05) {
-      p.rangeEnd = Math.min(p.total, time + 0.1);
-    }
-    p.rangeStart = time;
-    updateTimelineUi();
+    if (!p || state.running) return;
+    if (event.target.closest(".timeline-selection")) return;
+    event.preventDefault();
+    const rect = el.timelineBar.getBoundingClientRect();
+    const time = ((event.clientX - rect.left) / rect.width) * p.total;
+    seekTimeline(time, false);
   });
 
-  el.timelineSetEnd.addEventListener("click", () => {
-    const p = timelinePlayer;
-    if (!p) return;
-    const time = Math.max(0.1, Math.min(p.playhead, p.total));
-    if (time <= p.rangeStart + 0.05) {
-      p.rangeStart = Math.max(0, time - 0.1);
-    }
-    p.rangeEnd = time;
-    updateTimelineUi();
+  el.timelineHandleStart.addEventListener("pointerdown", (event) => {
+    startTimelineHandleDrag("start", el.timelineHandleStart, event);
   });
+  el.timelineHandleEnd.addEventListener("pointerdown", (event) => {
+    startTimelineHandleDrag("end", el.timelineHandleEnd, event);
+  });
+  el.timelineSelection.addEventListener("pointerdown", startTimelineSelectionDrag);
 
-  el.timelineReset.addEventListener("click", () => {
-    const p = timelinePlayer;
-    if (!p) return;
-    p.rangeStart = 0;
-    p.rangeEnd = p.total;
-    p.playhead = 0;
-    seekTimeline(0, false);
-    updateTimelineUi();
+  el.timelineRangeApply.addEventListener("click", applyTimelineRangeInputs);
+  [el.timelineStartInput, el.timelineEndInput].forEach((input) => {
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        applyTimelineRangeInputs();
+      }
+    });
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    if (!el.timelineModal.hidden) {
-      closeTimeline();
+    if (event.defaultPrevented) return;
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      target.closest("input, textarea, select, [contenteditable='true']")
+    ) {
       return;
     }
-    if (!el.previewModal.hidden) {
+    if (!el.previewModal.hidden || !el.modal.hidden) return;
+    if (
+      event.key === "Enter" &&
+      target instanceof HTMLElement &&
+      target.closest("button, a")
+    ) {
+      return;
+    }
+
+    const p = timelinePlayer;
+    if (!p || el.timelineSection.hidden) return;
+    const key = event.key;
+
+    if (event.code === "Space" || key === "k" || key === "K") {
+      if (!event.repeat) {
+        event.preventDefault();
+        toggleTimelinePlay();
+      }
+      return;
+    }
+    if (key === "ArrowLeft" || key === "ArrowRight") {
+      event.preventDefault();
+      if (event.shiftKey) {
+        stepTimelineFrames(key === "ArrowLeft" ? -1 : 1);
+      } else {
+        seekTimelineBy(key === "ArrowLeft" ? -5 : 5);
+      }
+      return;
+    }
+    if (key === "j" || key === "J") {
+      event.preventDefault();
+      seekTimelineBy(-10);
+      return;
+    }
+    if (key === "l" || key === "L") {
+      event.preventDefault();
+      seekTimelineBy(10);
+      return;
+    }
+    if (key === "," || key === "<") {
+      event.preventDefault();
+      stepTimelineFrames(-1);
+      return;
+    }
+    if (key === "." || key === ">") {
+      event.preventDefault();
+      stepTimelineFrames(1);
+      return;
+    }
+    if (key === "i" || key === "I" || key === "[") {
+      event.preventDefault();
+      if (!event.repeat) setTimelineStartAtPlayhead();
+      return;
+    }
+    if (key === "o" || key === "O" || key === "]") {
+      event.preventDefault();
+      if (!event.repeat) setTimelineEndAtPlayhead();
+      return;
+    }
+    if (key === "Home") {
+      event.preventDefault();
+      seekTimeline(0, p.playing);
+      return;
+    }
+    if (key === "End") {
+      event.preventDefault();
+      seekTimeline(p.total, p.playing);
+      return;
+    }
+    if (key === "m" || key === "M") {
+      event.preventDefault();
+      if (!event.repeat) toggleTimelineMute();
+      return;
+    }
+    if (key === "f" || key === "F") {
+      event.preventDefault();
+      if (!event.repeat) toggleTimelineFullscreen();
+      return;
+    }
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      event.preventDefault();
+      setTimelineVolume(
+        state.timelineVolume + (key === "ArrowUp" ? 0.05 : -0.05)
+      );
+      return;
+    }
+    if (/^[0-9]$/.test(key)) {
+      event.preventDefault();
+      seekTimeline((Number(key) / 10) * p.total, p.playing);
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !el.previewModal.hidden) {
       closePreview();
     }
   });
@@ -1798,8 +2388,9 @@
   el.pickFfmpegBtn.addEventListener("click", pickFfmpeg);
   el.clearBtn.addEventListener("click", () => {
     closePreview();
-    closeTimeline();
-    resetTimelineTrim();
+    stopTimelinePreview();
+    state.timelineStart = null;
+    state.timelineEnd = null;
     state.files = [];
     render();
   });
@@ -1816,7 +2407,10 @@
   el.crf.addEventListener("input", () => {
     el.crfVal.textContent = el.crf.value;
   });
-  el.mode.addEventListener("change", updateButtons);
+  el.mode.addEventListener("change", () => {
+    updateButtons();
+    if (timelinePlayer) updateTimelineUi();
+  });
   el.startBtn.addEventListener("click", startJob);
   el.cancelBtn.addEventListener("click", cancelJob);
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>동영상 이어붙이기</title>
+<title>Vicat</title>
 <style>
   :root {
     --bg: #0f1115;
@@ -50,6 +50,8 @@
   }
   .dropzone.over { border-color: var(--accent); background: #1a2340; }
   .dropzone p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+  .dropzone.inline-dropzone { margin-bottom: 14px; padding: 16px; }
+  .dropzone.inline-dropzone p { margin-bottom: 10px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
   button {
     font: inherit;
@@ -208,7 +210,9 @@
   #downloadProgress { margin-top: 14px; }
   .license-link { color: #8fa6ff; text-decoration: none; }
   .license-link:hover { text-decoration: underline; }
-  .footer { margin-top: 8px; text-align: center; font-size: 12px; color: #6c7488; line-height: 1.6; }
+  .info { padding: 14px 18px; }
+  .info summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+  .info p { margin: 10px 0 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
   .mono {
     font-family: Consolas, "Cascadia Mono", monospace;
     font-size: 12px;
@@ -330,37 +334,63 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    background: rgba(109, 140, 255, 0.22);
-    border-left: 2px solid var(--accent);
-    border-right: 2px solid var(--accent);
-    box-sizing: border-box;
-    cursor: grab;
-    touch-action: none;
+    background: rgba(109, 140, 255, 0.18);
+    pointer-events: none;
     z-index: 2;
   }
-  .timeline-selection:active { cursor: grabbing; }
   .timeline-handle {
     position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 14px;
+    top: -2px;
+    bottom: -2px;
+    width: 12px;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--accent);
+    background: transparent;
     cursor: ew-resize;
     touch-action: none;
+    pointer-events: auto;
     z-index: 3;
   }
   .timeline-handle::after {
     content: "";
-    width: 2px;
-    height: 16px;
-    background: rgba(0, 0, 0, 0.5);
-    box-shadow: 4px 0 0 rgba(0, 0, 0, 0.5);
+    width: 3px;
+    height: 100%;
+    border-radius: 3px;
+    background: rgba(109, 140, 255, 0.55);
+    transition: background 0.15s;
   }
-  .timeline-handle-start { left: 0; border-radius: 4px 0 0 4px; }
-  .timeline-handle-end { right: 0; border-radius: 0 4px 4px 0; }
+  .timeline-handle:hover::after,
+  .timeline-handle:active::after { background: var(--accent); }
+  .timeline-handle-start { left: -6px; }
+  .timeline-handle-end { right: -6px; }
+  .timeline-preview:fullscreen {
+    width: 100vw;
+    height: 100vh;
+    max-height: none;
+    aspect-ratio: auto;
+    border-radius: 0;
+    margin: 0;
+    background: #000;
+  }
+  .timeline-preview:fullscreen video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .timeline-preview:-webkit-full-screen {
+    width: 100vw;
+    height: 100vh;
+    max-height: none;
+    border-radius: 0;
+    margin: 0;
+    background: #000;
+  }
+  .timeline-preview:-webkit-full-screen video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
   .timeline-playhead {
     position: absolute;
     top: 0;
@@ -405,6 +435,7 @@
   }
   .timeline-range-inputs label { flex: 1; min-width: 120px; }
   .timeline-range-inputs input { width: 100%; }
+  .timeline-range-actions { margin-top: 6px; justify-content: flex-start; gap: 6px; }
   .mono-small {
     font-family: Consolas, "Cascadia Mono", monospace;
     font-size: 12px;
@@ -420,8 +451,8 @@
 <body>
 <main>
   <header>
-    <h1>동영상 이어붙이기</h1>
-    <p class="sub">ffmpeg로 영상을 자르고 순서대로 이어붙입니다. 기본은 재인코딩 없는 무손실 복사이며, 필요할 때만 자동/재인코딩을 선택하세요.</p>
+    <h1>Vicat</h1>
+    <p class="sub">동영상을 이어붙이고, 필요한 구간만 남겨 내보내는 간단한 편집기.</p>
   </header>
 
   <section id="toolBanner" class="card warning" hidden>
@@ -438,17 +469,9 @@
     <p class="hint" style="margin: 12px 0 0;">자동 다운로드는 gyan.dev의 최신 GPLv3 빌드(약 120MB)를 사용합니다. <a href="https://ffmpeg.org/legal.html" class="license-link">라이선스 안내</a></p>
   </section>
 
-  <section id="dropzone" class="card dropzone">
-    <p>동영상을 여기에 끌어다 놓으세요</p>
-    <div class="row">
-      <button id="addBtn" class="primary">파일 선택</button>
-    </div>
-    <p class="hint" style="margin-top: 12px; margin-bottom: 0;">mp4, mov, mkv, avi, webm, m4v, ts, flv, wmv, mpg 등</p>
-  </section>
-
   <section class="card">
     <div class="card-head">
-      <h2>영상 목록 <span id="count" class="count">0</span></h2>
+      <h2>입력 <span id="count" class="count">0</span></h2>
       <div class="list-actions">
         <select id="sortSelect" class="sort-select" aria-label="정렬" title="목록 정렬">
           <option value="">정렬...</option>
@@ -461,14 +484,21 @@
         <button id="clearBtn" class="ghost small">모두 지우기</button>
       </div>
     </div>
+    <div id="dropzone" class="dropzone inline-dropzone">
+      <p>동영상을 끌어다 놓거나 파일을 선택하세요</p>
+      <div class="row">
+        <button id="addBtn" class="primary">파일 선택</button>
+      </div>
+      <p class="hint">mp4, mov, mkv, avi, webm, m4v, ts, flv, wmv, mpg 등</p>
+    </div>
     <p id="dragHint" class="drag-hint" hidden>항목을 끌어 순서를 바꿀 수 있습니다.</p>
     <ol id="list" class="list"></ol>
-    <p id="empty" class="empty">아직 추가된 영상이 없습니다. 위에서 파일을 선택하거나 끌어다 놓으세요.</p>
+    <p id="empty" class="empty">아직 추가된 영상이 없습니다.</p>
   </section>
 
   <section id="timelineSection" class="card" hidden>
     <div class="card-head">
-      <h2>타임라인 <span id="timelineTotal" class="count">0:00.0</span></h2>
+      <h2>편집 <span id="timelineTotal" class="count">0:00.0</span></h2>
       <button id="timelineResetBtn" class="ghost small" hidden>자르기 초기화</button>
     </div>
     <div class="timeline-preview">
@@ -503,14 +533,17 @@
       </select>
       <button id="timelineFullscreen" class="ghost small" title="전체 화면 (F)">⛶</button>
     </div>
-    <input id="timelineSeek" type="range" min="0" max="1" step="0.1" value="0">
     <div class="timeline-range-inputs">
       <label>시작 <input id="timelineStartInput" type="text" spellcheck="false" placeholder="0:00.0"></label>
       <label>끝 <input id="timelineEndInput" type="text" spellcheck="false" placeholder="0:00.0"></label>
-      <button id="timelineRangeApply" class="ghost" style="flex: none;">적용</button>
+    </div>
+    <div class="row timeline-range-actions">
+      <button id="timelineSetStart" class="ghost small">현재 위치를 시작으로</button>
+      <button id="timelineSetEnd" class="ghost small">현재 위치를 끝으로</button>
+      <span class="hint">시간 입력 후 Enter</span>
     </div>
     <div class="timeline-meta">
-      <span id="timelinePosition" class="mono-small">0:00.0 / 0:00.0</span>
+      <span id="timelinePosition" class="mono-small">0:00.0/30 / 0:00.0</span>
       <span id="timelineLength" class="hint"></span>
     </div>
     <p class="hint timeline-shortcuts">Space: 재생/일시정지 · ←/→: 5초 · ,/.: 프레임 이동 · J/L: 10초 · I/O: 시작/끝 · M: 음소거 · F: 전체화면</p>
@@ -518,7 +551,7 @@
   </section>
 
   <section class="card">
-    <h2>설정</h2>
+    <h2>출력 설정</h2>
     <div class="grid">
       <label class="wide">출력 파일
         <div class="row" style="justify-content: stretch; flex-wrap: nowrap;">
@@ -526,14 +559,14 @@
           <button id="saveBtn" class="ghost" style="flex: none;">찾아보기</button>
         </div>
       </label>
-      <label>처리 방식
+      <label id="modeField">처리 방식
         <select id="mode">
           <option value="copy" selected>복사 (무손실, 기본)</option>
           <option value="auto">자동 (포맷 다르면 재인코딩)</option>
           <option value="reencode">재인코딩 (강제)</option>
         </select>
       </label>
-      <label>인코딩 속도
+      <label id="presetField">인코딩 속도
         <select id="preset">
           <option>ultrafast</option>
           <option>superfast</option>
@@ -546,14 +579,14 @@
           <option>veryslow</option>
         </select>
       </label>
-      <label class="wide">품질 (CRF) <output id="crfVal">20</output>
+      <label id="crfField" class="wide">품질 (CRF) <output id="crfVal">20</output>
         <input id="crf" type="range" min="0" max="51" value="20">
       </label>
     </div>
     <p id="modeHint" class="hint" style="margin: 10px 0 0;"></p>
 
     <div class="row actions">
-      <button id="startBtn" class="primary big" disabled>이어붙이기</button>
+      <button id="startBtn" class="primary big" disabled>내보내기</button>
       <button id="cancelBtn" class="danger" hidden>취소</button>
     </div>
 
@@ -579,10 +612,11 @@
     </div>
   </section>
 
-  <footer class="footer">
-    이 앱은 FFmpeg를 포함하지 않습니다. FFmpeg는 별도 프로그램으로
-    <a href="https://ffmpeg.org/legal.html" class="license-link">GPLv3</a>로 배포됩니다.
-  </footer>
+  <details class="card info">
+    <summary>정보</summary>
+    <p>Vicat은 동영상을 이어붙이고 구간을 잘라 내보내는 데스크톱 도구입니다.</p>
+    <p>이 앱은 FFmpeg를 포함하지 않습니다. FFmpeg는 별도 프로그램으로 <a href="https://ffmpeg.org/legal.html" class="license-link">GPLv3</a>로 배포됩니다. 자동 다운로드는 gyan.dev의 최신 GPLv3 빌드를 사용합니다.</p>
+  </details>
 </main>
 
 <div id="toast" class="toast" hidden></div>
@@ -634,6 +668,9 @@
     mode: document.getElementById("mode"),
     crf: document.getElementById("crf"),
     crfVal: document.getElementById("crfVal"),
+    modeField: document.getElementById("modeField"),
+    presetField: document.getElementById("presetField"),
+    crfField: document.getElementById("crfField"),
     preset: document.getElementById("preset"),
     startBtn: document.getElementById("startBtn"),
     cancelBtn: document.getElementById("cancelBtn"),
@@ -668,10 +705,10 @@
     timelineHandleStart: document.getElementById("timelineHandleStart"),
     timelineHandleEnd: document.getElementById("timelineHandleEnd"),
     timelinePlayhead: document.getElementById("timelinePlayhead"),
-    timelineSeek: document.getElementById("timelineSeek"),
     timelineStartInput: document.getElementById("timelineStartInput"),
     timelineEndInput: document.getElementById("timelineEndInput"),
-    timelineRangeApply: document.getElementById("timelineRangeApply"),
+    timelineSetStart: document.getElementById("timelineSetStart"),
+    timelineSetEnd: document.getElementById("timelineSetEnd"),
     timelinePosition: document.getElementById("timelinePosition"),
     timelineLength: document.getElementById("timelineLength"),
     timelineModeHint: document.getElementById("timelineModeHint"),
@@ -753,6 +790,19 @@
     return base + "." + tenths;
   }
 
+  function formatTimeFrames(seconds, fps) {
+    const rate = Math.max(1, Math.round(fps || 30));
+    const total = Math.max(0, seconds);
+    const whole = Math.floor(total);
+    let frame = Math.floor((total - whole) * rate + 1e-6);
+    if (frame >= rate) frame = rate - 1;
+    const h = Math.floor(whole / 3600);
+    const m = Math.floor((whole % 3600) / 60);
+    const s = whole % 60;
+    const base = h > 0 ? h + ":" + pad2(m) + ":" + pad2(s) : m + ":" + pad2(s);
+    return base + "." + frame + "/" + rate;
+  }
+
   function formatSize(bytes) {
     if (!Number.isFinite(bytes) || bytes <= 0) return "-";
     const units = ["B", "KB", "MB", "GB", "TB"];
@@ -782,10 +832,10 @@
     el.startBtn.disabled =
       state.running || !state.toolsReady || state.files.length < 1;
     el.startBtn.textContent = state.running
-      ? "처리 중..."
+      ? "내보내는 중..."
       : !state.toolsReady
         ? "ffmpeg 준비 필요"
-        : "이어붙이기";
+        : "내보내기";
     el.cancelBtn.hidden = !state.running;
     el.cancelBtn.disabled = false;
     el.addBtn.disabled = state.running || !state.toolsReady;
@@ -802,16 +852,19 @@
     el.timelineVolume.disabled = state.running;
     el.timelineRate.disabled = state.running;
     el.timelineFullscreen.disabled = state.running;
-    el.timelineSeek.disabled = state.running;
     el.timelineStartInput.disabled = state.running;
     el.timelineEndInput.disabled = state.running;
-    el.timelineRangeApply.disabled = state.running;
+    el.timelineSetStart.disabled = state.running;
+    el.timelineSetEnd.disabled = state.running;
     el.timelineResetBtn.disabled = state.running;
     el.saveBtn.disabled = state.running;
     el.output.disabled = state.running;
     el.mode.disabled = state.running;
     el.crf.disabled = state.running || !encode;
     el.preset.disabled = state.running || !encode;
+    el.presetField.hidden = !encode;
+    el.crfField.hidden = !encode;
+    el.modeField.classList.toggle("wide", !encode);
 
     if (el.mode.value === "copy") {
       el.modeHint.textContent =
@@ -1593,9 +1646,11 @@
     el.timelineSelection.style.width =
       ((p.rangeEnd - p.rangeStart) / p.total) * 100 + "%";
     el.timelinePlayhead.style.left = (p.playhead / p.total) * 100 + "%";
-    el.timelineSeek.value = String(p.playhead);
+    const currentClip = p.clips[p.index] || p.clips[0];
     el.timelinePosition.textContent =
-      formatTime(p.playhead) + " / " + formatTime(p.total);
+      formatTimeFrames(p.playhead, currentClip && currentClip.fps) +
+      " / " +
+      formatTime(p.total);
     el.timelineLength.textContent =
       "선택 구간 " +
       formatTime(p.rangeStart) +
@@ -1798,9 +1853,6 @@
     };
 
     el.timelineSection.hidden = false;
-    el.timelineSeek.min = "0";
-    el.timelineSeek.max = String(total);
-    el.timelineSeek.value = String(rangeStart);
 
     buildTimelineBar(clips, total);
     setupTimelineVideoEvents();
@@ -1894,55 +1946,6 @@
 
     try {
       handle.setPointerCapture(event.pointerId);
-    } catch {
-      /* ignore */
-    }
-    document.addEventListener("pointermove", onMove);
-    document.addEventListener("pointerup", onEnd);
-    document.addEventListener("pointercancel", onEnd);
-  }
-
-  function startTimelineSelectionDrag(event) {
-    const p = timelinePlayer;
-    if (!p || state.running) return;
-    if (event.target.closest(".timeline-handle")) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (p.playing) pauseTimeline();
-
-    const rect = el.timelineBar.getBoundingClientRect();
-    const width = p.rangeEnd - p.rangeStart;
-    const initialStart = p.rangeStart;
-    const startX = event.clientX;
-
-    const onMove = (moveEvent) => {
-      const delta = ((moveEvent.clientX - startX) / rect.width) * p.total;
-      const start = Math.max(
-        0,
-        Math.min(initialStart + delta, p.total - width)
-      );
-      p.rangeStart = start;
-      p.rangeEnd = start + width;
-      p.playhead = Math.max(p.rangeStart, Math.min(p.playhead, p.rangeEnd));
-      syncTimelineTrim();
-      updateTimelineUi();
-    };
-
-    const onEnd = () => {
-      document.removeEventListener("pointermove", onMove);
-      document.removeEventListener("pointerup", onEnd);
-      document.removeEventListener("pointercancel", onEnd);
-      try {
-        el.timelineSelection.releasePointerCapture(event.pointerId);
-      } catch {
-        /* ignore */
-      }
-      syncTimelineTrim();
-      updateTimelineUi();
-    };
-
-    try {
-      el.timelineSelection.setPointerCapture(event.pointerId);
     } catch {
       /* ignore */
     }
@@ -2240,18 +2243,10 @@
   });
   el.timelineFullscreen.addEventListener("click", toggleTimelineFullscreen);
 
-  el.timelineSeek.addEventListener("input", () => {
-    const p = timelinePlayer;
-    if (!p || state.running) return;
-    p.playing = false;
-    timelineVideoAt(p.active).pause();
-    seekTimeline(Number(el.timelineSeek.value), false);
-  });
-
   el.timelineBar.addEventListener("pointerdown", (event) => {
     const p = timelinePlayer;
     if (!p || state.running) return;
-    if (event.target.closest(".timeline-selection")) return;
+    if (event.target.closest(".timeline-handle")) return;
     event.preventDefault();
     const rect = el.timelineBar.getBoundingClientRect();
     const time = ((event.clientX - rect.left) / rect.width) * p.total;
@@ -2264,9 +2259,10 @@
   el.timelineHandleEnd.addEventListener("pointerdown", (event) => {
     startTimelineHandleDrag("end", el.timelineHandleEnd, event);
   });
-  el.timelineSelection.addEventListener("pointerdown", startTimelineSelectionDrag);
 
-  el.timelineRangeApply.addEventListener("click", applyTimelineRangeInputs);
+  el.timelineSetStart.addEventListener("click", setTimelineStartAtPlayhead);
+  el.timelineSetEnd.addEventListener("click", setTimelineEndAtPlayhead);
+
   [el.timelineStartInput, el.timelineEndInput].forEach((input) => {
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {

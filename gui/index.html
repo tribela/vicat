@@ -298,6 +298,9 @@
     inset: 0;
     width: 100%;
     height: 100%;
+    margin: 0;
+    max-height: none;
+    border-radius: 0;
     object-fit: contain;
     opacity: 0;
     transition: opacity 0.12s linear;
@@ -376,6 +379,9 @@
   .timeline-preview:fullscreen video {
     width: 100%;
     height: 100%;
+    margin: 0;
+    max-height: none;
+    border-radius: 0;
     object-fit: contain;
   }
   .timeline-preview:-webkit-full-screen {
@@ -389,6 +395,9 @@
   .timeline-preview:-webkit-full-screen video {
     width: 100%;
     height: 100%;
+    margin: 0;
+    max-height: none;
+    border-radius: 0;
     object-fit: contain;
   }
   .timeline-playhead {
@@ -426,6 +435,8 @@
     flex-wrap: wrap;
     margin-top: 6px;
   }
+  .timeline-time { display: inline-flex; align-items: baseline; gap: 6px; }
+  #timelineFps { color: var(--muted); }
   .timeline-range-inputs {
     display: flex;
     align-items: flex-end;
@@ -543,7 +554,10 @@
       <span class="hint">시간 입력 후 Enter</span>
     </div>
     <div class="timeline-meta">
-      <span id="timelinePosition" class="mono-small">0:00.0/30 / 0:00.0</span>
+      <span class="timeline-time">
+        <span id="timelinePosition" class="mono-small">0:00.00 / 0:00.0</span>
+        <span id="timelineFps" class="mono-small"></span>
+      </span>
       <span id="timelineLength" class="hint"></span>
     </div>
     <p class="hint timeline-shortcuts">Space: 재생/일시정지 · ←/→: 5초 · ,/.: 프레임 이동 · J/L: 10초 · I/O: 시작/끝 · M: 음소거 · F: 전체화면</p>
@@ -710,6 +724,7 @@
     timelineSetStart: document.getElementById("timelineSetStart"),
     timelineSetEnd: document.getElementById("timelineSetEnd"),
     timelinePosition: document.getElementById("timelinePosition"),
+    timelineFps: document.getElementById("timelineFps"),
     timelineLength: document.getElementById("timelineLength"),
     timelineModeHint: document.getElementById("timelineModeHint"),
     timelinePlay: document.getElementById("timelinePlay"),
@@ -800,7 +815,7 @@
     const m = Math.floor((whole % 3600) / 60);
     const s = whole % 60;
     const base = h > 0 ? h + ":" + pad2(m) + ":" + pad2(s) : m + ":" + pad2(s);
-    return base + "." + frame + "/" + rate;
+    return base + "." + pad2(frame);
   }
 
   function formatSize(bytes) {
@@ -1647,10 +1662,11 @@
       ((p.rangeEnd - p.rangeStart) / p.total) * 100 + "%";
     el.timelinePlayhead.style.left = (p.playhead / p.total) * 100 + "%";
     const currentClip = p.clips[p.index] || p.clips[0];
+    const fps =
+      currentClip && currentClip.fps > 0 ? Math.round(currentClip.fps) : 30;
     el.timelinePosition.textContent =
-      formatTimeFrames(p.playhead, currentClip && currentClip.fps) +
-      " / " +
-      formatTime(p.total);
+      formatTimeFrames(p.playhead, fps) + " / " + formatTime(p.total);
+    el.timelineFps.textContent = fps + " FPS";
     el.timelineLength.textContent =
       "선택 구간 " +
       formatTime(p.rangeStart) +

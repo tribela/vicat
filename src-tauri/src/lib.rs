@@ -18,6 +18,16 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+#[cfg(windows)]
+const FFMPEG_BIN: &str = "ffmpeg.exe";
+#[cfg(not(windows))]
+const FFMPEG_BIN: &str = "ffmpeg";
+
+#[cfg(windows)]
+const FFPROBE_BIN: &str = "ffprobe.exe";
+#[cfg(not(windows))]
+const FFPROBE_BIN: &str = "ffprobe";
+
 const PRESETS: [&str; 9] = [
     "ultrafast",
     "superfast",
@@ -66,6 +76,7 @@ struct DownloadState {
     error: Option<String>,
 }
 
+#[cfg(windows)]
 const FFMPEG_DOWNLOAD_URL: &str =
     "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
 
@@ -114,8 +125,8 @@ fn resolve_tools(config_path: Option<&Path>, app_data: &Path) -> Tools {
         }
     }
 
-    let auto_ffmpeg = app_data.join("ffmpeg").join("bin").join("ffmpeg.exe");
-    let auto_ffprobe = app_data.join("ffmpeg").join("bin").join("ffprobe.exe");
+    let auto_ffmpeg = app_data.join("ffmpeg").join("bin").join(FFMPEG_BIN);
+    let auto_ffprobe = app_data.join("ffmpeg").join("bin").join(FFPROBE_BIN);
     if let Ok(tools) = validate_tools(&auto_ffmpeg, &auto_ffprobe) {
         return tools;
     }
@@ -148,6 +159,7 @@ fn save_tools_config(config_path: &Path, tools: &Tools) -> Result<(), String> {
     fs::write(config_path, bytes).map_err(|error| format!("설정 저장 실패: {error}"))
 }
 
+#[cfg(windows)]
 fn set_download_progress(
     progress: &Arc<Mutex<DownloadState>>,
     percent: f64,
@@ -159,6 +171,7 @@ fn set_download_progress(
     }
 }
 
+#[cfg(windows)]
 fn perform_download(
     progress: &Arc<Mutex<DownloadState>>,
     app_data: &Path,
@@ -1026,6 +1039,7 @@ struct ToolStatus {
     ready: bool,
     ffmpeg: Option<String>,
     ffprobe: Option<String>,
+    auto_download: bool,
     downloading: bool,
     download_percent: f64,
     download_message: String,
@@ -1062,6 +1076,7 @@ fn build_tool_status(state: &AppState) -> ToolStatus {
         ffprobe: tools
             .ffprobe
             .map(|path| path.to_string_lossy().into_owned()),
+        auto_download: cfg!(windows),
         downloading,
         download_percent,
         download_message,
@@ -1074,6 +1089,7 @@ fn tool_status(state: State<'_, AppState>) -> ToolStatus {
     build_tool_status(&state)
 }
 
+#[cfg(windows)]
 #[tauri::command]
 fn download_ffmpeg(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     {
@@ -1142,6 +1158,15 @@ fn download_ffmpeg(app: AppHandle, state: State<'_, AppState>) -> Result<(), Str
     Ok(())
 }
 
+#[cfg(not(windows))]
+#[tauri::command]
+fn download_ffmpeg(_app: AppHandle, _state: State<'_, AppState>) -> Result<(), String> {
+    Err(
+        "자동 다운로드는 Windows에서만 지원됩니다. ffmpeg를 PATH에 설치하거나 실행 파일을 직접 선택하세요."
+            .to_string(),
+    )
+}
+
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     if !url.starts_with("https://ffmpeg.org/")
@@ -1171,16 +1196,29 @@ fn open_url(url: String) -> Result<(), String> {
 
 #[tauri::command]
 fn pick_ffmpeg(app: AppHandle, state: State<'_, AppState>) -> Result<Option<ToolStatus>, String> {
-    let Some(selected) = rfd::FileDialog::new()
-        .add_filter("ffmpeg", &["exe"])
-        .set_title("ffmpeg.exe 선택")
-        .pick_file()
-    else {
+    let mut dialog = rfd::FileDialog::new().set_title("ffmpeg 실행 파일 선택");
+
+    #[cfg(windows)]
+    {
+        dialog = dialog.add_filter("ffmpeg", &["exe"]);
+    }
+    #[cfg(not(windows))]
+    {
+        dialog = dialog.add_filter("All files", &["*"]);
+    }
+
+    let Some(ffmpeg) = dialog.pick_file() else {
         return Ok(None);
     };
 
-    let ffmpeg = selected;
-    let ffprobe = ffmpeg.with_file_name("ffprobe.exe");
+    let ffprobe = {
+        let candidate = ffmpeg.with_file_name(FFPROBE_BIN);
+        if candidate.exists() {
+            candidate
+        } else {
+            find_in_path(FFPROBE_BIN).unwrap_or(candidate)
+        }
+    };
     let tools = validate_tools(&ffmpeg, &ffprobe)?;
 
     if let Ok(config_directory) = app.path().app_config_dir() {
@@ -1799,6 +1837,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore = "downloads ffmpeg from the network"]
     fn downloads_ffmpeg_bundle() {

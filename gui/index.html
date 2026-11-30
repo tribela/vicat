@@ -468,16 +468,16 @@
 
   <section id="toolBanner" class="card warning" hidden>
     <h2>ffmpeg가 필요합니다</h2>
-    <p class="banner-text">영상을 읽고 합치려면 ffmpeg와 ffprobe가 필요합니다. 자동으로 내려받거나, 이미 설치된 ffmpeg.exe를 직접 선택하세요.</p>
+    <p id="toolBannerText" class="banner-text">영상을 읽고 합치려면 ffmpeg와 ffprobe가 필요합니다. 자동으로 내려받거나, ffmpeg 실행 파일을 직접 선택하세요.</p>
     <div class="row" style="justify-content: flex-start;">
       <button id="downloadFfmpegBtn" class="primary">자동 다운로드</button>
-      <button id="pickFfmpegBtn" class="ghost">ffmpeg.exe 직접 선택</button>
+      <button id="pickFfmpegBtn" class="ghost">ffmpeg 실행 파일 선택</button>
     </div>
     <div id="downloadProgress" hidden>
       <div class="bar"><div id="downloadBar"></div></div>
       <p id="downloadText" class="hint" style="margin: 8px 0 0;"></p>
     </div>
-    <p class="hint" style="margin: 12px 0 0;">자동 다운로드는 gyan.dev의 최신 GPLv3 빌드(약 120MB)를 사용합니다. <a href="https://ffmpeg.org/legal.html" class="license-link">라이선스 안내</a></p>
+    <p id="ffmpegDownloadHint" class="hint" style="margin: 12px 0 0;">자동 다운로드는 Windows용 gyan.dev GPLv3 빌드(약 120MB)를 사용합니다. <a href="https://ffmpeg.org/legal.html" class="license-link">라이선스 안내</a></p>
   </section>
 
   <section class="card">
@@ -739,6 +739,8 @@
     timelineFullscreen: document.getElementById("timelineFullscreen"),
     modeHint: document.getElementById("modeHint"),
     toolBanner: document.getElementById("toolBanner"),
+    toolBannerText: document.getElementById("toolBannerText"),
+    ffmpegDownloadHint: document.getElementById("ffmpegDownloadHint"),
     downloadFfmpegBtn: document.getElementById("downloadFfmpegBtn"),
     pickFfmpegBtn: document.getElementById("pickFfmpegBtn"),
     downloadProgress: document.getElementById("downloadProgress"),
@@ -1156,6 +1158,13 @@
   function applyToolStatus(status) {
     state.toolsReady = Boolean(status.ready);
     const downloading = Boolean(status.downloading);
+    const autoDownload = status.autoDownload !== false;
+
+    el.downloadFfmpegBtn.hidden = !autoDownload;
+    el.ffmpegDownloadHint.hidden = !autoDownload;
+    el.toolBannerText.textContent = autoDownload
+      ? "영상을 읽고 합치려면 ffmpeg와 ffprobe가 필요합니다. 자동으로 내려받거나, ffmpeg 실행 파일을 직접 선택하세요."
+      : "영상을 읽고 합치려면 ffmpeg와 ffprobe가 필요합니다. PATH에 설치하거나 ffmpeg 실행 파일을 직접 선택하세요.";
 
     el.toolBanner.hidden = state.toolsReady;
 

@@ -316,6 +316,7 @@
     margin: 6px 0 10px;
     cursor: crosshair;
     user-select: none;
+    touch-action: none;
   }
   .timeline-segment {
     position: absolute;
@@ -823,7 +824,7 @@
     const rate = Math.max(1, Math.round(fps || 30));
     const total = Math.max(0, seconds);
     const whole = Math.floor(total);
-    let frame = Math.floor((total - whole) * rate + 1e-6);
+    let frame = Math.floor((total - whole) * rate + 1e-3);
     if (frame >= rate) frame = rate - 1;
     const h = Math.floor(whole / 3600);
     const m = Math.floor((whole % 3600) / 60);
@@ -1955,6 +1956,65 @@
     updateTimelineUi();
   }
 
+  function startTimelineScrub(event) {
+    const p = timelinePlayer;
+    if (!p || state.running) return;
+    if (event.target.closest(".timeline-handle")) return;
+    event.preventDefault();
+
+    const wasPlaying = p.playing;
+    if (wasPlaying) pauseTimeline();
+
+    const rect = el.timelineBar.getBoundingClientRect();
+    const timeAt = (clientX) =>
+      Math.max(
+        0,
+        Math.min(((clientX - rect.left) / rect.width) * p.total, p.total)
+      );
+
+    let frame = 0;
+    let pendingX = event.clientX;
+
+    const apply = () => {
+      frame = 0;
+      if (!timelinePlayer || timelinePlayer !== p) return;
+      seekTimeline(timeAt(pendingX), false);
+    };
+
+    const onMove = (moveEvent) => {
+      pendingX = moveEvent.clientX;
+      if (!frame) frame = requestAnimationFrame(apply);
+    };
+
+    const onEnd = (endEvent) => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onEnd);
+      document.removeEventListener("pointercancel", onEnd);
+      try {
+        el.timelineBar.releasePointerCapture(event.pointerId);
+      } catch {
+        /* ignore */
+      }
+      const x =
+        endEvent.type === "pointercancel" ? pendingX : endEvent.clientX;
+      seekTimeline(timeAt(x), wasPlaying);
+    };
+
+    try {
+      el.timelineBar.setPointerCapture(event.pointerId);
+    } catch {
+      /* ignore */
+    }
+    seekTimeline(timeAt(event.clientX), false);
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onEnd);
+    document.addEventListener("pointercancel", onEnd);
+  }
+
   function startTimelineHandleDrag(kind, handle, event) {
     const p = timelinePlayer;
     if (!p || state.running) return;
@@ -2295,15 +2355,7 @@
   });
   el.timelineFullscreen.addEventListener("click", toggleTimelineFullscreen);
 
-  el.timelineBar.addEventListener("pointerdown", (event) => {
-    const p = timelinePlayer;
-    if (!p || state.running) return;
-    if (event.target.closest(".timeline-handle")) return;
-    event.preventDefault();
-    const rect = el.timelineBar.getBoundingClientRect();
-    const time = ((event.clientX - rect.left) / rect.width) * p.total;
-    seekTimeline(time, false);
-  });
+  el.timelineBar.addEventListener("pointerdown", startTimelineScrub);
 
   el.timelineHandleStart.addEventListener("pointerdown", (event) => {
     startTimelineHandleDrag("start", el.timelineHandleStart, event);

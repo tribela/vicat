@@ -555,13 +555,12 @@
     </div>
     <div class="timeline-meta">
       <span class="timeline-time">
-        <span id="timelinePosition" class="mono-small">0:00.00 / 0:00.0</span>
+        <span id="timelinePosition" class="mono-small">0:00.00 / 0:00.00</span>
         <span id="timelineFps" class="mono-small"></span>
       </span>
       <span id="timelineLength" class="hint"></span>
     </div>
     <p class="hint timeline-shortcuts">Space: 재생/일시정지 · ←/→: 5초 · ,/.: 프레임 이동 · J/L: 10초 · I/O: 시작/끝 · M: 음소거 · F: 전체화면</p>
-    <p id="timelineModeHint" class="hint" style="margin: 8px 0 0;"></p>
   </section>
 
   <section class="card">
@@ -591,6 +590,18 @@
           <option>slow</option>
           <option>slower</option>
           <option>veryslow</option>
+        </select>
+      </label>
+      <label id="resolutionField" class="wide">출력 해상도
+        <select id="resolution">
+          <option value="auto" selected>자동</option>
+          <option value="3840x2160">3840×2160 (4K UHD)</option>
+          <option value="1920x1080">1920×1080 (FHD)</option>
+          <option value="1280x720">1280×720 (HD)</option>
+          <option value="854x480">854×480</option>
+          <option value="640x360">640×360</option>
+          <option value="1080x1920">1080×1920 (세로 FHD)</option>
+          <option value="720x1280">720×1280 (세로 HD)</option>
         </select>
       </label>
       <label id="crfField" class="wide">품질 (CRF) <output id="crfVal">20</output>
@@ -684,6 +695,8 @@
     crfVal: document.getElementById("crfVal"),
     modeField: document.getElementById("modeField"),
     presetField: document.getElementById("presetField"),
+    resolutionField: document.getElementById("resolutionField"),
+    resolution: document.getElementById("resolution"),
     crfField: document.getElementById("crfField"),
     preset: document.getElementById("preset"),
     startBtn: document.getElementById("startBtn"),
@@ -726,7 +739,6 @@
     timelinePosition: document.getElementById("timelinePosition"),
     timelineFps: document.getElementById("timelineFps"),
     timelineLength: document.getElementById("timelineLength"),
-    timelineModeHint: document.getElementById("timelineModeHint"),
     timelinePlay: document.getElementById("timelinePlay"),
     timelinePlayRange: document.getElementById("timelinePlayRange"),
     timelineStepBack: document.getElementById("timelineStepBack"),
@@ -879,18 +891,35 @@
     el.mode.disabled = state.running;
     el.crf.disabled = state.running || !encode;
     el.preset.disabled = state.running || !encode;
+    el.resolution.disabled = state.running;
     el.presetField.hidden = !encode;
+    el.resolutionField.hidden = !encode;
     el.crfField.hidden = !encode;
     el.modeField.classList.toggle("wide", !encode);
 
+    const maxWidth = Math.max(
+      0,
+      ...state.files.map((file) => file.width || 0)
+    );
+    const maxHeight = Math.max(
+      0,
+      ...state.files.map((file) => file.height || 0)
+    );
+    const autoOption = el.resolution.querySelector('option[value="auto"]');
+    autoOption.textContent =
+      maxWidth > 0 && maxHeight > 0
+        ? "자동 (최대 " + maxWidth + "×" + maxHeight + ")"
+        : "자동";
+
     if (el.mode.value === "copy") {
       el.modeHint.textContent =
-        "복사 모드: 재인코딩 없이 원본 화질 그대로 합칩니다. 포맷이 다르면 실패합니다.";
+        "복사 모드: 재인코딩 없이 원본 화질 그대로 합칩니다. 구간 자르기는 키프레임 단위로 적용되어 정확도가 떨어질 수 있습니다. 정확히 자르려면 '재인코딩'을 선택하세요.";
     } else if (el.mode.value === "auto") {
       el.modeHint.textContent =
-        "자동 모드: 같은 포맷이면 복사하고, 다르면 재인코딩합니다.";
+        "자동 모드: 같은 포맷이면 복사(키프레임 단위 자르기), 다르면 재인코딩합니다. 정확한 자르기는 '재인코딩'을 권장합니다.";
     } else {
-      el.modeHint.textContent = "재인코딩 모드: 항상 새로 인코딩합니다.";
+      el.modeHint.textContent =
+        "재인코딩 모드: 선택한 해상도로 다시 인코딩하며 구간이 정확히 잘립니다.";
     }
   }
 
@@ -1371,8 +1400,8 @@
 
   function updateTimelineSummary() {
     el.timelineTotal.textContent = state.files.length
-      ? formatTime(timelineTotal())
-      : "0:00.0";
+      ? formatTimeFrames(timelineTotal(), 30)
+      : "0:00.00";
     el.timelineResetBtn.hidden =
       state.timelineStart == null && state.timelineEnd == null;
   }
@@ -1665,24 +1694,27 @@
     const p = timelinePlayer;
     if (!p) return;
 
-    el.timelineTotal.textContent = formatTime(p.total);
+    const currentClip = p.clips[p.index] || p.clips[0];
+    const fps =
+      currentClip && currentClip.fps > 0 ? Math.round(currentClip.fps) : 30;
+
+    el.timelineTotal.textContent = formatTimeFrames(p.total, fps);
     el.timelineSelection.style.left = (p.rangeStart / p.total) * 100 + "%";
     el.timelineSelection.style.width =
       ((p.rangeEnd - p.rangeStart) / p.total) * 100 + "%";
     el.timelinePlayhead.style.left = (p.playhead / p.total) * 100 + "%";
-    const currentClip = p.clips[p.index] || p.clips[0];
-    const fps =
-      currentClip && currentClip.fps > 0 ? Math.round(currentClip.fps) : 30;
     el.timelinePosition.textContent =
-      formatTimeFrames(p.playhead, fps) + " / " + formatTime(p.total);
+      formatTimeFrames(p.playhead, fps) +
+      " / " +
+      formatTimeFrames(p.total, fps);
     el.timelineFps.textContent = fps + " FPS";
     el.timelineLength.textContent =
       "선택 구간 " +
-      formatTime(p.rangeStart) +
+      formatTimeFrames(p.rangeStart, fps) +
       "–" +
-      formatTime(p.rangeEnd) +
+      formatTimeFrames(p.rangeEnd, fps) +
       " (" +
-      formatTime(Math.max(0, p.rangeEnd - p.rangeStart)) +
+      formatTimeFrames(Math.max(0, p.rangeEnd - p.rangeStart), fps) +
       ")";
     el.timelinePlay.textContent = p.playing ? "⏸ 일시정지" : "▶ 재생";
     el.timelineResetBtn.hidden =
@@ -1695,12 +1727,6 @@
       el.timelineEndInput.value = formatTime(p.rangeEnd);
     }
 
-    if (el.mode.value === "reencode") {
-      el.timelineModeHint.textContent = "선택한 구간이 정확히 잘립니다.";
-    } else {
-      el.timelineModeHint.textContent =
-        "복사/자동 모드에서 복사될 경우 키프레임 단위로 잘려 정확도가 떨어질 수 있습니다. 정확히 자르려면 '재인코딩'을 선택하세요.";
-    }
   }
 
   function buildTimelineBar(clips, total) {
@@ -2133,6 +2159,7 @@
       inputs,
       output,
       mode: el.mode.value,
+      resolution: el.resolution.value,
       crf: Number(el.crf.value),
       preset: el.preset.value,
       overwrite: false,

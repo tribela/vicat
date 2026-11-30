@@ -644,24 +644,40 @@ fn copy_args(list_path: &Path, output: &str) -> Vec<String> {
     ]
 }
 
+fn parse_resolution(value: Option<&str>) -> Option<(u64, u64)> {
+    let value = value?.trim();
+    if value.is_empty() || value == "auto" {
+        return None;
+    }
+    let (width, height) = value.split_once('x')?;
+    let width: u64 = width.parse().ok()?;
+    let height: u64 = height.parse().ok()?;
+    if width < 16 || height < 16 || width > 16384 || height > 16384 {
+        return None;
+    }
+    Some((width, height))
+}
+
 fn filter_args(
     inputs: &[ClipInput],
     probes: &[Probe],
     output: &str,
     crf: u32,
     preset: &str,
+    resolution: Option<(u64, u64)>,
 ) -> Result<Vec<String>, String> {
     let has_audio = probes.iter().any(|probe| probe.has_audio);
-    let width = probes
+    let auto_width = probes
         .iter()
         .map(|probe| probe.info.width)
         .max()
         .unwrap_or(0);
-    let height = probes
+    let auto_height = probes
         .iter()
         .map(|probe| probe.info.height)
         .max()
         .unwrap_or(0);
+    let (width, height) = resolution.unwrap_or((auto_width, auto_height));
     let even_width = width + width % 2;
     let even_height = height + height % 2;
 
@@ -792,6 +808,7 @@ fn build_command(
     crf: u32,
     preset: &str,
     probes: &[Probe],
+    resolution: Option<(u64, u64)>,
 ) -> Result<BuildResult, String> {
     let compatible = is_compatible(probes);
 
@@ -802,7 +819,8 @@ fn build_command(
         ));
     }
 
-    let use_copy = mode == "copy" || (mode == "auto" && compatible);
+    let use_copy =
+        mode == "copy" || (mode == "auto" && compatible && resolution.is_none());
 
     if use_copy {
         let nanos = SystemTime::now()
@@ -822,7 +840,7 @@ fn build_command(
     }
 
     Ok(BuildResult {
-        args: filter_args(inputs, probes, output, crf, preset)?,
+        args: filter_args(inputs, probes, output, crf, preset, resolution)?,
         list_path: None,
         reencoded: true,
     })
@@ -1009,6 +1027,8 @@ struct StartOptions {
     inputs: Vec<ClipInput>,
     output: String,
     mode: String,
+    #[serde(default)]
+    resolution: Option<String>,
     crf: u32,
     preset: String,
     overwrite: bool,
@@ -1331,6 +1351,7 @@ fn start_concat(options: StartOptions, state: State<'_, AppState>) -> Result<Sta
         mut inputs,
         output,
         mode,
+        resolution,
         crf,
         preset,
         overwrite,
@@ -1438,7 +1459,16 @@ fn start_concat(options: StartOptions, state: State<'_, AppState>) -> Result<Sta
         .enumerate()
         .map(|(index, probe)| clip_length(&inputs[index], probe.info.duration))
         .sum();
-    let build = build_command(&inputs, &output, mode, crf, preset, &probes)?;
+    let target_resolution = parse_resolution(resolution.as_deref());
+    let build = build_command(
+        &inputs,
+        &output,
+        mode,
+        crf,
+        preset,
+        &probes,
+        target_resolution,
+    )?;
 
     let mut args = build.args;
     let insert_at = args
@@ -1728,6 +1758,7 @@ mod tests {
             20,
             "medium",
             &probes,
+            None,
         )
         .unwrap();
         assert!(!build.reencoded);
@@ -1770,6 +1801,7 @@ mod tests {
             20,
             "medium",
             &probes,
+            None,
         )
         .unwrap();
         assert!(build.reencoded);
@@ -1801,7 +1833,16 @@ mod tests {
         let probes = vec![probe_video(Path::new(&source), Path::new("ffprobe")).unwrap()];
         let inputs = vec![trimmed_clip(source.clone(), 1.0, 3.0)];
 
-        let build = build_command(&inputs, &output, "reencode", 20, "medium", &probes).unwrap();
+        let build = build_command(
+            &inputs,
+            &output,
+            "reencode",
+            20,
+            "medium",
+            &probes,
+            Some((640, 360)),
+        )
+        .unwrap();
         assert!(build.reencoded);
         assert!(run_ffmpeg(&build.args));
 
@@ -1811,6 +1852,8 @@ mod tests {
             "unexpected duration {}",
             result.info.duration
         );
+        assert_eq!(result.info.width, 640);
+        assert_eq!(result.info.height, 360);
         assert!(result.has_audio);
 
         let _ = fs::remove_dir_all(&dir);
@@ -1825,7 +1868,7 @@ mod tests {
         let probes = vec![probe_video(Path::new(&source), Path::new("ffprobe")).unwrap()];
         let inputs = vec![trimmed_clip(source.clone(), 1.0, 3.0)];
 
-        let build = build_command(&inputs, &output, "copy", 20, "medium", &probes).unwrap();
+        let build = build_command(&inputs, &output, "copy", 20, "medium", &probes, None).unwrap();
         assert!(!build.reencoded);
 
         let list_path = build.list_path.unwrap();
